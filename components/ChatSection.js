@@ -274,6 +274,7 @@ export default function ChatSection() {
   });
   const imageReady = !pendingImage || pendingImage.status === "ready";
   const imageBusy = processingImage || pendingImage?.status === "uploading";
+  const hasMessageContent = Boolean(input.trim() || pendingImage);
   const canSend = Boolean(input.trim() || pendingImage?.status === "ready") && imageReady && !busy && !recording && !starting && !processingImage;
   const statusMessage = starting
     ? "Waiting for microphone access…"
@@ -663,7 +664,7 @@ export default function ChatSection() {
         <div ref={endRef} />
       </div>
       <div className={`chat-dock${typing ? " is-typing" : ""}`}>
-        {!pendingImage && !messages.some((message) => message.role === "user") && (
+        {!starting && !recording && !pendingImage && !messages.some((message) => message.role === "user") && (
           <div className="chat-quick" role="group" aria-label="Suggested questions">
             {QUICK.map((question) => (
               <button key={question} type="button" className="chip" dir="auto" onMouseDown={(event) => event.preventDefault()} onClick={() => send(question)} disabled={busy || recording}>
@@ -692,35 +693,40 @@ export default function ChatSection() {
             <button type="button" onClick={removePendingImage} aria-label="Remove selected image" disabled={busy || recording || starting}>×</button>
           </div>
         )}
-        {recording && <p className="voice-recording-status" role="status"><i className="rec-dot" /> Recording · {String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</p>}
-        <form className={`chat-form${composerExpanded ? " is-expanded" : ""}${recording ? " is-recording" : ""}`} dir="rtl" style={{ height: composerHeight }} onSubmit={handleSubmit}>
+        <form className={`chat-form${composerExpanded && !recording ? " is-expanded" : ""}${recording ? " is-recording" : ""}`} dir="ltr" style={{ height: recording ? COMPACT_COMPOSER_HEIGHT : composerHeight }} onSubmit={handleSubmit}>
           <input ref={fileRef} className="chat-file-input" type="file" accept="image/*" onChange={handleImageSelect} tabIndex={-1} aria-label="Choose food image" />
-          <button type="button" className={`snd attach${recording ? " is-cancel" : ""}`} onClick={() => { if (recording) cancel(); else fileRef.current?.click(); }} aria-label={recording ? "Cancel recording" : "Attach an image"} title={recording ? "Cancel recording" : "Attach an image"} disabled={!recording && (starting || busy || imageBusy || Boolean(pendingImage))}>
-            <PlusIcon />{recording && <span>Cancel</span>}
+          <button type="button" className="snd attach" onClick={() => { if (recording) cancel(); else fileRef.current?.click(); }} aria-label={recording ? "Cancel recording" : "Attach an image"} title={recording ? "Cancel recording" : "Attach an image"} disabled={!recording && (starting || busy || imageBusy || Boolean(pendingImage))}>
+            <PlusIcon />
           </button>
-          {recording && <>
-            <VoiceWaveform analyserRef={analyserRef} />
-            <button type="button" className="snd rec-stop" aria-label="Stop and transcribe" onClick={stop}><StopIcon /><span>Stop &amp; transcribe</span></button>
-          </>}
-          {chatting ? (
-            <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
-          ) : !recording && (
-            <button type="submit" className={`snd send-action${canSend ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
-          )}
-          <textarea ref={taRef} className={inputUsesArabicScript ? "is-persian" : "is-english"} dir="auto" rows={1} hidden={recording} value={input}
+          {!recording && <textarea ref={taRef} className={inputUsesArabicScript ? "is-persian" : "is-english"} dir="auto" rows={1} value={input}
             onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
-            placeholder={transcribing ? "Transcribing audio..." : "Ask AI about the menu…"}
-            aria-label="Message" maxLength={MAX_LEN} readOnly={transcribing} enterKeyHint="enter" />
-          <span className="cnt" hidden={recording}>{input.length}/{MAX_LEN}</span>
-          <button type="button" className="snd mic" aria-label="Record a voice message" title="Record a voice message" hidden={recording}
-            disabled={starting || busy || imageBusy || Boolean(pendingImage)}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => {
+            placeholder={transcribing ? "Transcribing audio…" : "Message the AI…"}
+            aria-label="Message" maxLength={MAX_LEN} readOnly={transcribing} enterKeyHint="enter" />}
+          {recording && <div className="recording-center" aria-label="Recording in progress">
+            <time className="recording-timer" aria-label={`Recording time ${Math.floor(seconds / 60)} minutes ${seconds % 60} seconds`}>
+              {String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}
+            </time>
+            <VoiceWaveform analyserRef={analyserRef} />
+          </div>}
+          {recording ? (
+            <button type="button" className="snd rec-stop" aria-label="Stop recording and transcribe" title="Stop recording and transcribe" onClick={stop}><StopIcon /></button>
+          ) : chatting ? (
+            <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
+          ) : hasMessageContent ? (
+            <button type="submit" className={`snd send-action${canSend ? " is-ready" : ""}`} aria-label="Send" title="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          ) : (
+            <button type="button" className="snd mic" aria-label="Record a voice message" title="Record a voice message"
+              disabled={starting || busy || imageBusy || Boolean(pendingImage)}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => {
               setVoiceNote("");
               setImageStatus("");
               setStreamNote("");
+              taRef.current?.blur();
               start();
-            }}><MicIcon /></button>
+              }}><MicIcon /></button>
+          )}
+          <span className="cnt">{input.length}/{MAX_LEN}</span>
         </form>
       </div>
     </section>
