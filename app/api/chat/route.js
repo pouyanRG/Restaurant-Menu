@@ -1,7 +1,5 @@
-import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
 import { products } from "@/data/products";
-import { getRedis } from "@/lib/apiGuard";
+import { createLimiters, getRedis } from "@/lib/apiGuard";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -18,41 +16,7 @@ const MAX_TEXT = 500;
 const IMAGE_ID = /^[0-9a-f-]{36}$/i;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-function createRateLimiters() {
-  let redis;
-  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  const kvUrl = process.env.KV_REST_API_URL;
-  const kvToken = process.env.KV_REST_API_TOKEN;
-
-  if (upstashUrl && upstashToken) {
-    redis = Redis.fromEnv();
-  } else if (kvUrl && kvToken) {
-    redis = new Redis({ url: kvUrl, token: kvToken });
-  }
-
-  if (!redis) return null;
-
-  return {
-    perMinute: new Ratelimit({
-      redis,
-      limiter: Ratelimit.slidingWindow(6, "1 m"),
-      prefix: "rl:min"
-    }),
-    perDay: new Ratelimit({
-      redis,
-      limiter: Ratelimit.fixedWindow(60, "1 d"),
-      prefix: "rl:day"
-    }),
-    globalDay: new Ratelimit({
-      redis,
-      limiter: Ratelimit.fixedWindow(1500, "1 d"),
-      prefix: "rl:global"
-    })
-  };
-}
-
-const rateLimiters = createRateLimiters();
+const rateLimiters = createLimiters("chat", { perMinute: 6, perDay: 60, global: 1500 });
 const menuText = products
   .map((product) => {
     const finalPrice = (product.price * (1 - product.discount / 100)).toFixed(2);
