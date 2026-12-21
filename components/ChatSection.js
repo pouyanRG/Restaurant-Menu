@@ -57,6 +57,11 @@ const MAX_TEXTAREA_HEIGHT = 136;
 const COMPACT_COMPOSER_HEIGHT = 54;
 const COMPOSER_CONTROLS_HEIGHT = 62;
 
+// تشخیص موبایل/تاچ — هم‌خوان با @media (pointer: coarse) در globals.css
+function isMobileDevice() {
+  return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+}
+
 function canvasToBlob(canvas, quality) {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
 }
@@ -545,11 +550,18 @@ export default function ChatSection() {
 
   function handleSubmit(event) {
     event.preventDefault();
+    // در موبایل، سابمیت ضمنی با Enter کیبورد نباید پیام را ارسال کند؛
+    // فقط کلیک روی دکمه‌ی Send (که submitter دارد) ارسال می‌کند.
+    const nativeEvent = event.nativeEvent;
+    if (isMobileDevice() && nativeEvent && "submitter" in nativeEvent && !nativeEvent.submitter) return;
     send(input, pendingImage);
   }
 
   function handleKeyDown(event) {
     if (event.key === "Enter" && !event.shiftKey) {
+      // در موبایل Enter فقط خط جدید می‌سازد و پیام ارسال نمی‌شود؛
+      // ارسال فقط با دکمه‌ی Send انجام می‌شود.
+      if (isMobileDevice()) return;
       event.preventDefault();
       send(input, pendingImage);
     }
@@ -638,7 +650,7 @@ export default function ChatSection() {
             onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             placeholder={transcribing ? "Transcribing audio..." : "Ask ai menu..."}
-            aria-label="Message" maxLength={MAX_LEN} readOnly={transcribing} />
+            aria-label="Message" maxLength={MAX_LEN} readOnly={transcribing} enterKeyHint="enter" />
           <span className="cnt" hidden={recording}>{input.length}/{MAX_LEN}</span>
           <button type="button" className="snd mic" aria-label="Voice recording" hidden={recording}
             onMouseDown={(event) => event.preventDefault()} onClick={() => {
