@@ -104,40 +104,130 @@ async function openGeminiStream(model, contents) {
   }
 }
 
-// Converts Gemini's SSE stream into a plain UTF-8 text stream.
-function geminiSseToText(upstream) {
+const STREAM_IDLE_MS = 20000;
+
+class StreamIdleTimeout extends Error {
+  constructor() {
+    super("stream idle timeout");
+    this.name = "StreamIdleTimeout";
+  }
+}
+
+// Converts Gemini's SSE stream into newline-delimited JSON frames:
+//   {"t":"delta","v":"..."} | {"t":"done","reason":"STOP"} | {"t":"error","code":"..."}
+// A stream that ends without a "done" frame means the answer is incomplete.
+function toFramedStream(upstream) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
+  const reader = upstream.getReader();
+  let closed = false;
   let buffer = "";
+  let idleTimer = null;
+
+  const write = (controller, event) => {
+    if (closed) return;
+    try {
+      controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+    } catch {
+      closed = true;
+    }
+  };
+
+  const finish = async (controller, event) => {
+    if (event) write(controller, event);
+    if (closed) return;
+    closed = true;
+    try {
+      controller.close();
+    } catch {
+      // Already closed or cancelled by the client.
+    }
+    // Stop pulling from Gemini as soon as the answer is settled.
+    await reader.cancel("finished").catch(() => {});
+  };
+
+  const read = () =>
+    new Promise((resolve, reject) => {
+      idleTimer = setTimeout(() => reject(new StreamIdleTimeout()), STREAM_IDLE_MS);
+      reader.read().then(
+        (result) => {
+          clearTimeout(idleTimer);
+          idleTimer = null;
+          resolve(result);
+        },
+        (error) => {
+          clearTimeout(idleTimer);
+          idleTimer = null;
+          reject(error);
+        }
+      );
+    });
 
   return new ReadableStream({
     async start(controller) {
-      const reader = upstream.getReader();
       try {
         for (;;) {
-          const { done, value } = await reader.read();
+          const { done, value } = await read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split(/\r?\n/);
           buffer = lines.pop() ?? "";
+
           for (const line of lines) {
             if (!line.startsWith("data:")) continue;
             const payload = line.slice(5).trim();
-            if (!payload) continue;
+            if (!payload || payload === "[DONE]") continue;
+
+            let data;
             try {
-              const data = JSON.parse(payload);
-              const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-              if (text) controller.enqueue(encoder.encode(text));
+              data = JSON.parse(payload);
             } catch {
-              // Ignore partial or non-JSON SSE lines.
+              continue; // Partial or non-JSON SSE line.
+            }
+
+            const blockReason = data.promptFeedback?.blockReason;
+            if (blockReason) {
+              await finish(controller, { t: "error", code: "BLOCKED", detail: blockReason });
+              return;
+            }
+
+            if (data.error) {
+              console.error("Gemini stream error payload:", data.error.status, data.error.message);
+              await finish(controller, { t: "error", code: "UPSTREAM" });
+              return;
+            }
+
+            const candidate = data.candidates?.[0];
+            const text = (candidate?.content?.parts || [])
+              .filter((part) => typeof part.text === "string" && part.text && !part.thought)
+              .map((part) => part.text)
+              .join("");
+            if (text) write(controller, { t: "delta", v: text });
+
+            const finishReason = candidate?.finishReason;
+            if (finishReason) {
+              await finish(controller, { t: "done", reason: finishReason });
+              return;
             }
           }
         }
+
+        if (closed) return;
+        await finish(controller, { t: "error", code: "TRUNCATED" });
       } catch (error) {
-        console.error("Gemini stream error:", error);
-      } finally {
-        controller.close();
+        if (!(error instanceof StreamIdleTimeout)) console.error("Gemini stream error:", error);
+        await finish(controller, {
+          t: "error",
+          code: error instanceof StreamIdleTimeout ? "IDLE_TIMEOUT" : "UPSTREAM"
+        });
       }
+    },
+
+    cancel(reason) {
+      closed = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = null;
+      return reader.cancel(reason).catch(() => {});
     }
   });
 }
@@ -281,9 +371,9 @@ export async function POST(request) {
       const response = await openGeminiStream(model, contents);
 
       if (response.ok && response.body) {
-        return new Response(geminiSseToText(response.body), {
+        return new Response(toFramedStream(response.body), {
           headers: {
-            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Type": "application/x-ndjson; charset=utf-8",
             "Cache-Control": "no-store"
           }
         });

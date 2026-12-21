@@ -27,6 +27,22 @@ const CHAT_ERRORS = {
   504: "پاسخ دیر شد، دوباره تلاش کن.",
   410: "عکس منقضی شده، دوباره آپلودش کن."
 };
+const STREAM_NOTES = {
+  BLOCKED: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
+  SAFETY: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
+  MAX_TOKENS: "پاسخ کامل نشد (به سقف طول رسید). سؤالت را کوتاه‌تر بپرس.",
+  IDLE_TIMEOUT: "پاسخ دیر شد و نیمه‌کاره ماند. دوباره تلاش کن.",
+  TRUNCATED: "پاسخ ناقص ماند. دوباره تلاش کن.",
+  UPSTREAM: "اتصال به سرویس چت قطع شد. دوباره تلاش کن."
+};
+const STREAM_NOTE_FALLBACK = "پاسخ کامل دریافت نشد. دوباره تلاش کن.";
+
+function describeStreamEnd(failure, finished) {
+  if (failure) return STREAM_NOTES[failure] || STREAM_NOTE_FALLBACK;
+  if (!finished) return STREAM_NOTES.TRUNCATED;
+  return "";
+}
+
 const UPLOAD_ERRORS = {
   400: "فرمت عکس معتبر نیست.",
   403: "دسترسی آپلود رد شد.",
@@ -153,6 +169,7 @@ export default function ChatSection() {
   const [streaming, setStreaming] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
+  const [streamNote, setStreamNote] = useState("");
   const busy = loading || streaming || transcribing;
   const endRef = useRef(null);
   const taRef = useRef(null);
@@ -383,6 +400,7 @@ export default function ChatSection() {
     setProcessingImage(false);
     setImageStatus("");
     setVoiceNote("");
+    setStreamNote("");
     setLoading(true);
 
     const setReply = (reply) => setMessages([...next, { role: "model", text: reply }]);
@@ -413,17 +431,54 @@ export default function ChatSection() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let full = "";
+      let buffer = "";
+      let finished = false;
+      let failure = "";
+
+      // Frames: delta | done(reason) | error(code)
+      const applyFrame = (frame) => {
+        if (!frame || typeof frame !== "object") return;
+        if (frame.t === "delta" && typeof frame.v === "string") {
+          full += frame.v;
+          setLoading(false);
+          setStreaming(true);
+          setReply(full);
+          return;
+        }
+        if (frame.t === "done") {
+          finished = true;
+          if (typeof frame.reason === "string" && frame.reason !== "STOP") failure = frame.reason;
+          return;
+        }
+        if (frame.t === "error") failure = frame.code || "UPSTREAM";
+      };
+
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        full += decoder.decode(value, { stream: true });
-        if (!full) continue;
-        setLoading(false);
-        setStreaming(true);
-        setReply(full);
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            applyFrame(JSON.parse(line));
+          } catch {
+            // Ignore a malformed frame instead of dropping the whole answer.
+          }
+        }
       }
-      full += decoder.decode();
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        try {
+          applyFrame(JSON.parse(buffer));
+        } catch {
+          // Ignore a trailing partial frame.
+        }
+      }
+
       setReply(full.trim() || "پاسخی دریافت نشد.");
+      setStreamNote(describeStreamEnd(failure, finished));
     } catch (error) {
       console.error("Chat request failed:", error);
       setReply("خطا در اتصال. دوباره تلاش کن.");
@@ -511,6 +566,7 @@ export default function ChatSection() {
         )}
 
         {transcribing && <p className="chat-image-status is-processing" role="status">در حال تبدیل صدا به متن…</p>}
+        {streamNote && <p className="chat-image-status" role="alert" dir="auto">{streamNote}</p>}
         {voiceNote && <p className="voice-note" role="alert" dir="auto">{voiceNote}</p>}
         <form className={`chat-form${composerExpanded ? " is-expanded" : ""}${recording ? " is-recording" : ""}`} dir="rtl" style={{ height: composerHeight }} onSubmit={handleSubmit}>
           <input ref={fileRef} className="chat-file-input" type="file" accept="image/*" onChange={handleImageSelect} tabIndex={-1} aria-label="Choose food image" />
