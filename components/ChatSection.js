@@ -27,6 +27,22 @@ const CHAT_ERRORS = {
   504: "پاسخ دیر شد، دوباره تلاش کن.",
   410: "عکس منقضی شده، دوباره آپلودش کن."
 };
+const STREAM_NOTES = {
+  BLOCKED: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
+  SAFETY: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
+  MAX_TOKENS: "پاسخ کامل نشد (به سقف طول رسید). سؤالت را کوتاه‌تر بپرس.",
+  IDLE_TIMEOUT: "پاسخ دیر شد و نیمه‌کاره ماند. دوباره تلاش کن.",
+  TRUNCATED: "پاسخ ناقص ماند. دوباره تلاش کن.",
+  UPSTREAM: "اتصال به سرویس چت قطع شد. دوباره تلاش کن."
+};
+const STREAM_NOTE_FALLBACK = "پاسخ کامل دریافت نشد. دوباره تلاش کن.";
+
+function describeStreamEnd(failure, finished) {
+  if (failure) return STREAM_NOTES[failure] || STREAM_NOTE_FALLBACK;
+  if (!finished) return STREAM_NOTES.TRUNCATED;
+  return "";
+}
+
 const UPLOAD_ERRORS = {
   400: "فرمت عکس معتبر نیست.",
   403: "دسترسی آپلود رد شد.",
@@ -35,6 +51,7 @@ const UPLOAD_ERRORS = {
   503: "سرویس آپلود موقتاً در دسترس نیست."
 };
 const MAX_LEN = 500;
+const STREAM_IDLE_MS = 45000;
 const MIN_TEXTAREA_HEIGHT = 36;
 const MAX_TEXTAREA_HEIGHT = 136;
 const COMPACT_COMPOSER_HEIGHT = 54;
@@ -153,14 +170,32 @@ export default function ChatSection() {
   const [streaming, setStreaming] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
-  const busy = loading || streaming || transcribing;
+  const [streamNote, setStreamNote] = useState("");
+  const chatting = loading || streaming;
+  const busy = chatting || transcribing;
   const endRef = useRef(null);
   const taRef = useRef(null);
   const fileRef = useRef(null);
   const imageRequestRef = useRef(0);
+  const requestRef = useRef(null);
+  const idleTimerRef = useRef(null);
   const widgetBox = useRef(null);
   const widgetId = useRef(null);
   const tokenRef = useRef("");
+
+  function clearIdleTimer() {
+    if (idleTimerRef.current) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+  }
+
+  function stopStreaming() {
+    const request = requestRef.current;
+    if (!request) return;
+    request.reason = "user";
+    request.controller.abort();
+  }
 
   function resetCaptcha() {
     if (SITE_KEY && window.turnstile && widgetId.current !== null) {
@@ -215,6 +250,13 @@ export default function ChatSection() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
   }, [messages, loading, streaming]);
+
+  // اگر کاربر صفحه را ترک کرد، درخواست در جریان نباید باز بماند.
+  useEffect(() => () => {
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    requestRef.current?.controller.abort();
+    requestRef.current = null;
+  }, []);
 
   // Measure in the expanded layout so wrapping does not change the mode after it expands.
   useLayoutEffect(() => {
@@ -367,6 +409,7 @@ export default function ChatSection() {
     const content = text.trim() || (image ? "این غذا شبیه کدام مورد از منو است؟" : "");
     if ((!content && !image) || busy || recording || processingImage) return;
     if (image && image.status !== "ready") return;
+    if (requestRef.current) return;
 
     if (SITE_KEY && !tokenRef.current) {
       setMessages((current) => [
@@ -383,9 +426,26 @@ export default function ChatSection() {
     setProcessingImage(false);
     setImageStatus("");
     setVoiceNote("");
+    setStreamNote("");
     setLoading(true);
 
     const setReply = (reply) => setMessages([...next, { role: "model", text: reply }]);
+
+    const controller = new AbortController();
+    const request = { controller, reason: "" };
+    requestRef.current = request;
+    let full = "";
+
+    // ابطال درخواست اگر سرور برای مدتی هیچ داده‌ای نفرستد (نه فقط قطع کامل).
+    const armIdle = () => {
+      clearIdleTimer();
+      idleTimerRef.current = setTimeout(() => {
+        if (requestRef.current !== request || request.reason) return;
+        request.reason = "idle";
+        controller.abort();
+      }, STREAM_IDLE_MS);
+    };
+    armIdle();
 
     try {
       const requestMessages = next.map((message, index) => {
@@ -400,7 +460,8 @@ export default function ChatSection() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: requestMessages, token: tokenRef.current })
+        body: JSON.stringify({ messages: requestMessages, token: tokenRef.current }),
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -412,22 +473,70 @@ export default function ChatSection() {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let full = "";
+      let buffer = "";
+      let finished = false;
+      let failure = "";
+
+      // Frames: delta | done(reason) | error(code)
+      const applyFrame = (frame) => {
+        if (!frame || typeof frame !== "object") return;
+        if (frame.t === "delta" && typeof frame.v === "string") {
+          full += frame.v;
+          setLoading(false);
+          setStreaming(true);
+          setReply(full);
+          return;
+        }
+        if (frame.t === "done") {
+          finished = true;
+          if (typeof frame.reason === "string" && frame.reason !== "STOP") failure = frame.reason;
+          return;
+        }
+        if (frame.t === "error") failure = frame.code || "UPSTREAM";
+      };
+
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        full += decoder.decode(value, { stream: true });
-        if (!full) continue;
-        setLoading(false);
-        setStreaming(true);
-        setReply(full);
+        armIdle();
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            applyFrame(JSON.parse(line));
+          } catch {
+            // Ignore a malformed frame instead of dropping the whole answer.
+          }
+        }
       }
-      full += decoder.decode();
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        try {
+          applyFrame(JSON.parse(buffer));
+        } catch {
+          // Ignore a trailing partial frame.
+        }
+      }
+
       setReply(full.trim() || "پاسخی دریافت نشد.");
+      setStreamNote(describeStreamEnd(failure, finished));
     } catch (error) {
-      console.error("Chat request failed:", error);
-      setReply("خطا در اتصال. دوباره تلاش کن.");
+      if (request.reason === "user") {
+        if (!full.trim()) setReply("تولید پاسخ متوقف شد.");
+        setStreamNote("تولید پاسخ متوقف شد.");
+      } else if (request.reason === "idle") {
+        setStreamNote(STREAM_NOTES.IDLE_TIMEOUT);
+      } else {
+        console.error("Chat request failed:", error);
+        // متن ناقص می‌ماند، ولی کاربر باید بداند چرا ناقص است.
+        setStreamNote(STREAM_NOTES.UPSTREAM);
+        if (!full.trim()) setReply("خطا در اتصال. دوباره تلاش کن.");
+      }
     } finally {
+      clearIdleTimer();
+      if (requestRef.current === request) requestRef.current = null;
       setLoading(false);
       setStreaming(false);
       resetCaptcha();
@@ -511,6 +620,7 @@ export default function ChatSection() {
         )}
 
         {transcribing && <p className="chat-image-status is-processing" role="status">در حال تبدیل صدا به متن…</p>}
+        {streamNote && <p className="chat-image-status" role="alert" dir="auto">{streamNote}</p>}
         {voiceNote && <p className="voice-note" role="alert" dir="auto">{voiceNote}</p>}
         <form className={`chat-form${composerExpanded ? " is-expanded" : ""}${recording ? " is-recording" : ""}`} dir="rtl" style={{ height: composerHeight }} onSubmit={handleSubmit}>
           <input ref={fileRef} className="chat-file-input" type="file" accept="image/*" onChange={handleImageSelect} tabIndex={-1} aria-label="Choose food image" />
@@ -519,7 +629,11 @@ export default function ChatSection() {
             <VoiceWaveform analyserRef={analyserRef} />
             <button type="button" className="snd rec-stop" aria-label="Stop and transcribe" onClick={stop}><StopIcon /></button>
           </>}
-          <button type="submit" className={`snd send-action${canSend || recording ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          {chatting ? (
+            <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
+          ) : (
+            <button type="submit" className={`snd send-action${canSend || recording ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          )}
           <textarea ref={taRef} className={inputUsesArabicScript ? "is-persian" : "is-english"} dir="auto" rows={1} hidden={recording} value={input}
             onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}

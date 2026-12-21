@@ -95,9 +95,9 @@ export const products = [
   {
     id: 20, name: "doogh", price: 4.0, discount: 5, image: "/images/doogh.webp",
     category: "Drinks", theme: "blue", imgClass: "img-drink",
-    description: "Bright, freshly squeezed orange juice.",
+    description: "Chilled yogurt drink with a light, salted finish, topped with fresh mint.",
     time: 3, rating: 4.7, calories: 112,
-    ingredients: ["Orange"]
+    ingredients: ["Yogurt", "Water", "Salt", "Mint"]
   }
 ];
 
