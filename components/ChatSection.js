@@ -276,13 +276,7 @@ export default function ChatSection() {
   const imageBusy = processingImage || pendingImage?.status === "uploading";
   const hasMessageContent = Boolean(input.trim() || pendingImage);
   const canSend = Boolean(input.trim() || pendingImage?.status === "ready") && imageReady && !busy && !recording && !starting && !processingImage;
-  const statusMessage = starting
-    ? "Waiting for microphone access…"
-    : processingImage
-      ? "Preparing image…"
-      : transcribing
-        ? "Transcribing audio…"
-        : voiceNote || imageStatus || streamNote;
+  const statusMessage = processingImage ? "Preparing image…" : voiceNote || imageStatus || streamNote;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
@@ -677,8 +671,8 @@ export default function ChatSection() {
         {SITE_KEY && <div ref={widgetBox} className="chat-captcha" />}
 
         {statusMessage && (
-          <p className={`composer-status${starting || processingImage || transcribing ? " is-processing" : ""}`}
-            role={starting || processingImage || transcribing ? "status" : "alert"} dir="auto">
+          <p className={`composer-status${processingImage ? " is-processing" : ""}`}
+            role={processingImage ? "status" : "alert"} dir="auto">
             {statusMessage}
           </p>
         )}
@@ -713,6 +707,14 @@ export default function ChatSection() {
             <button type="button" className="snd rec-stop" aria-label="Stop recording and transcribe" title="Stop recording and transcribe" onClick={stop}><StopIcon /></button>
           ) : chatting ? (
             <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
+          ) : starting ? (
+            <button type="button" className="snd mic" aria-label="Waiting for microphone access" title="Waiting for microphone access" disabled>
+              <span className="chat-spinner" aria-hidden="true" />
+            </button>
+          ) : transcribing ? (
+            <button type="button" className="snd send-action is-loading" aria-label="Transcribing audio" title="Transcribing audio" disabled>
+              <span className="chat-spinner" aria-hidden="true" />
+            </button>
           ) : hasMessageContent ? (
             <button type="submit" className={`snd send-action${canSend ? " is-ready" : ""}`} aria-label="Send" title="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
           ) : (
