@@ -175,6 +175,7 @@ export default function ChatSection() {
   const [streaming, setStreaming] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
+  const [tokenReady, setTokenReady] = useState(!SITE_KEY);
   const [streamNote, setStreamNote] = useState("");
   const chatting = loading || streaming;
   const busy = chatting || transcribing;
@@ -187,6 +188,8 @@ export default function ChatSection() {
   const widgetBox = useRef(null);
   const widgetId = useRef(null);
   const tokenRef = useRef("");
+  const pendingVoiceBlobRef = useRef(null);
+  const transcribeRef = useRef(null);
 
   function clearIdleTimer() {
     if (idleTimerRef.current) {
@@ -205,13 +208,15 @@ export default function ChatSection() {
   function resetCaptcha() {
     if (SITE_KEY && window.turnstile && widgetId.current !== null) {
       tokenRef.current = "";
+      setTokenReady(false);
       window.turnstile.reset(widgetId.current);
     }
   }
 
   async function transcribeBlob(blob) {
     if (SITE_KEY && !tokenRef.current) {
-      setVoiceNote("لطفاً چند ثانیه صبر کن تا تایید امنیتی انجام شود و دوباره ضبط کن.");
+      pendingVoiceBlobRef.current = blob;
+      setVoiceNote("صدای ضبط‌شده نگه داشته شد؛ منتظر تأیید امنیتی هستیم.");
       return;
     }
     setTranscribing(true);
@@ -221,7 +226,11 @@ export default function ChatSection() {
       const form = new FormData();
       form.append("audio", wav, "voice.wav");
       form.append("token", tokenRef.current);
-      const response = await fetch("/api/transcribe", { method: "POST", body: form });
+      const response = await fetch("/api/transcribe", {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(35000)
+      });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         console.error("Transcribe error:", response.status, data);
@@ -234,20 +243,33 @@ export default function ChatSection() {
       taRef.current?.focus();
     } catch (error) {
       console.error("Voice processing failed:", error);
-      setVoiceNote("پردازش صدا انجام نشد، دوباره تلاش کن.");
+      setVoiceNote(error?.name === "TimeoutError" || error?.name === "AbortError"
+        ? "تبدیل صدا بیش از حد طول کشید، دوباره تلاش کن."
+        : "پردازش صدا انجام نشد، دوباره تلاش کن.");
     } finally {
       setTranscribing(false);
       resetCaptcha();
     }
   }
 
+  transcribeRef.current = transcribeBlob;
+
+  useEffect(() => {
+    if (!tokenReady || !tokenRef.current || !pendingVoiceBlobRef.current) return;
+    const blob = pendingVoiceBlobRef.current;
+    pendingVoiceBlobRef.current = null;
+    transcribeRef.current?.(blob);
+  }, [tokenReady]);
+
   const { recording, analyserRef, start, stop, cancel } = useVoiceRecorder({
     onFinish: transcribeBlob,
     onError: (code) => setVoiceNote(
       code === "denied" ? "دسترسی به میکروفون داده نشد. از تنظیمات مرورگر اجازه بده."
-        : code === "unsupported" ? "این مرورگر ضبط صدا را پشتیبانی نمی‌کند."
-          : code === "empty" ? "صدایی ضبط نشد، دوباره تلاش کن."
-            : "ضبط صدا شروع نشد.")
+        : code === "not-found" ? "میکروفونی در این دستگاه پیدا نشد."
+          : code === "not-readable" ? "میکروفون در دسترس نیست یا برنامه‌ی دیگری از آن استفاده می‌کند."
+            : code === "unsupported" ? "این مرورگر ضبط صدا را پشتیبانی نمی‌کند."
+              : code === "empty" ? "صدایی ضبط نشد، دوباره تلاش کن."
+                : "ضبط صدا شروع نشد.")
   });
   const imageReady = !pendingImage || pendingImage.status === "ready";
   const canSend = Boolean(input.trim() || pendingImage?.status === "ready") && imageReady && !busy && !recording && !processingImage;
@@ -303,9 +325,9 @@ export default function ChatSection() {
       if (!window.turnstile || !widgetBox.current || widgetId.current !== null) return;
       widgetId.current = window.turnstile.render(widgetBox.current, {
         sitekey: SITE_KEY,
-        callback: (token) => { tokenRef.current = token; },
-        "expired-callback": () => { tokenRef.current = ""; },
-        "error-callback": () => { tokenRef.current = ""; }
+        callback: (token) => { tokenRef.current = token; setTokenReady(true); },
+        "expired-callback": () => { tokenRef.current = ""; setTokenReady(false); },
+        "error-callback": () => { tokenRef.current = ""; setTokenReady(false); }
       });
     };
 
