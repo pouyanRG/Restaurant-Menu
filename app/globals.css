@@ -748,8 +748,12 @@ a.icon-btn { text-decoration: none; color: inherit; }
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: calc(var(--vvh, 100dvh) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .chat-dock .chat-quick { padding-block: 24px; }
+.chat-dock > .chat-form { position: sticky; bottom: 0; flex: none; }
 .chat-image-preview {
   display: flex;
   align-items: center;
@@ -765,6 +769,13 @@ a.icon-btn { text-decoration: none; color: inherit; }
 .chat-image-preview span { min-width: 0; flex: 1; overflow: hidden; color: #3f403e; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .chat-image-preview button { width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; background: #f0efea; color: #333; font-size: 22px; line-height: 1; cursor: pointer; }
 .chat-image-preview button:disabled { cursor: not-allowed; opacity: 0.55; }
+.chat-image-preview .image-retry {
+  width: auto; height: 30px; padding: 0 10px; border-radius: 999px;
+  background: #e8eefb; color: #214f9e; font-size: 12px; font-weight: 600;
+}
+.chat-image-preview .image-retry:hover:not(:disabled) { background: #dbe6fa; }
+.chat-image-preview button:focus-visible { outline: 2px solid #2f69c8; outline-offset: 2px; }
+.chat-image-label { direction: ltr; }
 .chat-spinner {
   width: 16px; height: 16px; flex: none; border-radius: 50%;
   border: 2px solid #d3d3d0; border-top-color: #2f69c8;
@@ -774,6 +785,17 @@ a.icon-btn { text-decoration: none; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .chat-spinner { animation-duration: 2s; } }
 .chat-image-status { margin: 0; padding: 0 8px; color: #9b2c2c; font-size: 12px; text-align: right; }
 .chat-image-status.is-processing { color: #59615f; }
+.composer-status {
+  max-width: 100%; margin: 0; padding: 6px 10px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94); color: #8a2a2a;
+  font-size: 12px; line-height: 1.45; text-align: center; overflow-wrap: anywhere;
+}
+.composer-status.is-processing { color: #43515c; }
+.voice-recording-status {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 0; padding: 3px 8px; color: #333; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.voice-recording-status .rec-dot { width: 8px; height: 8px; flex: none; }
 .chat-file-input { display: none; }
 
 .chat-form {
@@ -869,16 +891,28 @@ a.icon-btn { text-decoration: none; color: inherit; }
 }
 .snd.mic { right: 52px; background: #f0efea; color: #171717; }
 .snd.attach { left: 8px; right: auto; background: #f0efea; color: #171717; }
+.snd.attach.is-cancel { width: auto; min-width: 72px; padding-inline: 10px; gap: 5px; border-radius: 18px; display: flex; white-space: nowrap; font-size: 11px; }
 .snd.attach svg { transition: transform 180ms ease; }
 .chat-form.is-recording .snd.attach svg { transform: rotate(45deg); }
 .chat-form.is-recording .snd.attach { color: #171717; }
-.snd.rec-stop { right: 52px; color: #171717; background: #f0efea; }
+.snd.rec-stop { right: 8px; width: auto; min-width: 36px; padding-inline: 10px; gap: 5px; border-radius: 18px; display: flex; color: #171717; background: #f0efea; white-space: nowrap; font-size: 11px; }
 .chat-voice-wave { position: absolute; left: 58px; right: 100px; top: 50%; height: 44px; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; gap: clamp(2px, 0.7vw, 4px); overflow: hidden; }
 .chat-voice-wave i { display: block; flex: 1 1 3px; min-width: 2px; max-width: 5px; height: 3px; border-radius: 999px; background: #888; }
 .send-action.is-ready { background: #2f69c8; color: #fff; }
 .snd::before { content: ""; position: absolute; inset: -4.5px; }
 .snd svg { width: 20px; height: 20px; }
 .snd[aria-disabled="true"] { cursor: not-allowed; }
+.snd:disabled,
+.snd.is-ready:disabled {
+  background: #e5e7eb !important;
+  border-color: #d4d8de !important;
+  color: #858c96 !important;
+  box-shadow: none !important;
+  opacity: 0.82;
+  cursor: not-allowed;
+}
+.snd:not(:disabled):hover { filter: brightness(0.94); }
+.snd:focus-visible { outline: 2px solid #244f96; outline-offset: 3px; }
 
 /* ارتفاع لیست پیام‌ها تا نزدیک کادر پیام */
 .chat { height: calc(100dvh - 190px); }
