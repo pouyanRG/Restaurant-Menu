@@ -51,6 +51,7 @@ const UPLOAD_ERRORS = {
   503: "سرویس آپلود موقتاً در دسترس نیست."
 };
 const MAX_LEN = 500;
+const STREAM_IDLE_MS = 45000;
 const MIN_TEXTAREA_HEIGHT = 36;
 const MAX_TEXTAREA_HEIGHT = 136;
 const COMPACT_COMPOSER_HEIGHT = 54;
@@ -170,14 +171,31 @@ export default function ChatSection() {
   const [transcribing, setTranscribing] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
   const [streamNote, setStreamNote] = useState("");
-  const busy = loading || streaming || transcribing;
+  const chatting = loading || streaming;
+  const busy = chatting || transcribing;
   const endRef = useRef(null);
   const taRef = useRef(null);
   const fileRef = useRef(null);
   const imageRequestRef = useRef(0);
+  const requestRef = useRef(null);
+  const idleTimerRef = useRef(null);
   const widgetBox = useRef(null);
   const widgetId = useRef(null);
   const tokenRef = useRef("");
+
+  function clearIdleTimer() {
+    if (idleTimerRef.current) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+  }
+
+  function stopStreaming() {
+    const request = requestRef.current;
+    if (!request) return;
+    request.reason = "user";
+    request.controller.abort();
+  }
 
   function resetCaptcha() {
     if (SITE_KEY && window.turnstile && widgetId.current !== null) {
@@ -232,6 +250,13 @@ export default function ChatSection() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
   }, [messages, loading, streaming]);
+
+  // اگر کاربر صفحه را ترک کرد، درخواست در جریان نباید باز بماند.
+  useEffect(() => () => {
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    requestRef.current?.controller.abort();
+    requestRef.current = null;
+  }, []);
 
   // Measure in the expanded layout so wrapping does not change the mode after it expands.
   useLayoutEffect(() => {
@@ -384,6 +409,7 @@ export default function ChatSection() {
     const content = text.trim() || (image ? "این غذا شبیه کدام مورد از منو است؟" : "");
     if ((!content && !image) || busy || recording || processingImage) return;
     if (image && image.status !== "ready") return;
+    if (requestRef.current) return;
 
     if (SITE_KEY && !tokenRef.current) {
       setMessages((current) => [
@@ -405,6 +431,22 @@ export default function ChatSection() {
 
     const setReply = (reply) => setMessages([...next, { role: "model", text: reply }]);
 
+    const controller = new AbortController();
+    const request = { controller, reason: "" };
+    requestRef.current = request;
+    let full = "";
+
+    // ابطال درخواست اگر سرور برای مدتی هیچ داده‌ای نفرستد (نه فقط قطع کامل).
+    const armIdle = () => {
+      clearIdleTimer();
+      idleTimerRef.current = setTimeout(() => {
+        if (requestRef.current !== request || request.reason) return;
+        request.reason = "idle";
+        controller.abort();
+      }, STREAM_IDLE_MS);
+    };
+    armIdle();
+
     try {
       const requestMessages = next.map((message, index) => {
         const textMessage = { ...message };
@@ -418,7 +460,8 @@ export default function ChatSection() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: requestMessages, token: tokenRef.current })
+        body: JSON.stringify({ messages: requestMessages, token: tokenRef.current }),
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -430,7 +473,6 @@ export default function ChatSection() {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let full = "";
       let buffer = "";
       let finished = false;
       let failure = "";
@@ -456,6 +498,7 @@ export default function ChatSection() {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        armIdle();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
@@ -480,9 +523,18 @@ export default function ChatSection() {
       setReply(full.trim() || "پاسخی دریافت نشد.");
       setStreamNote(describeStreamEnd(failure, finished));
     } catch (error) {
-      console.error("Chat request failed:", error);
-      setReply("خطا در اتصال. دوباره تلاش کن.");
+      if (request.reason === "user") {
+        if (!full.trim()) setReply("تولید پاسخ متوقف شد.");
+        setStreamNote("تولید پاسخ متوقف شد.");
+      } else if (request.reason === "idle") {
+        setStreamNote(STREAM_NOTES.IDLE_TIMEOUT);
+      } else {
+        console.error("Chat request failed:", error);
+        setReply(full.trim() || "خطا در اتصال. دوباره تلاش کن.");
+      }
     } finally {
+      clearIdleTimer();
+      if (requestRef.current === request) requestRef.current = null;
       setLoading(false);
       setStreaming(false);
       resetCaptcha();
@@ -575,7 +627,11 @@ export default function ChatSection() {
             <VoiceWaveform analyserRef={analyserRef} />
             <button type="button" className="snd rec-stop" aria-label="Stop and transcribe" onClick={stop}><StopIcon /></button>
           </>}
-          <button type="submit" className={`snd send-action${canSend || recording ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          {chatting ? (
+            <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
+          ) : (
+            <button type="submit" className={`snd send-action${canSend || recording ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          )}
           <textarea ref={taRef} className={inputUsesArabicScript ? "is-persian" : "is-english"} dir="auto" rows={1} hidden={recording} value={input}
             onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
