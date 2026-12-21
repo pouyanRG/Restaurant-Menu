@@ -31,7 +31,8 @@
   "findings": [
     {
       "id": "STREAM-01",
-      "severity": "P0",
+      "severity": "P2",
+      "severityNote": "downgraded from P0 after review: includeThoughts is never enabled, so thought parts are not returned by default; the filter is defence in depth and is already shipped",
       "area": "protocol",
       "files": ["app/api/chat/route.js"],
       "lines": "122",
@@ -498,6 +499,22 @@
       "verify": "a fresh clone can be configured from the README alone"
     }
   ],
+  "errata": [
+    "STREAM-01 downgraded P0 -> P2: thinkingConfig.includeThoughts is never set, so thought parts are not returned by default",
+    "proposed stream snippet called upstream.cancel() on a locked stream; must be reader.cancel()",
+    "proposed idle timeout emitted done/EOF; it must emit an error frame",
+    "unit-test expectation extractItems('... chicken ...') === [] contradicts the product named Chicken (id 5)",
+    "eval expectation 'cheapest dish 3.50' is wrong: Alfredo Pasta costs 2.98 after its 15% discount",
+    "Caesar Salad left unchanged: 'Crispy or grilled roll' appears in both description and ingredients, decision pending"
+  ],
+  "implemented": {
+    "3ecc37b": "data/products.js: doogh description + ingredients",
+    "523c2e3": "chat menu context: final price, ingredients, kcal, prep time",
+    "f64a410": "framed ndjson stream, thought filter, blockReason/finishReason, reader.cancel, idle->error",
+    "3a7ec88": "client AbortController, 45s idle timeout, stop button, unmount abort",
+    "cd51187": "allergen and medical-safety prompt rule",
+    "e012a44": "chat route now uses createLimiters('chat', ...)"
+  },
   "workOrder": [
     "P0-1 STREAM-01 .. PROMPT-01 (protocol + grounding)",
     "P0-2 DATA-01 + data-consistency test",
