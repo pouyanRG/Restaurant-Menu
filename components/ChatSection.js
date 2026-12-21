@@ -530,7 +530,9 @@ export default function ChatSection() {
         setStreamNote(STREAM_NOTES.IDLE_TIMEOUT);
       } else {
         console.error("Chat request failed:", error);
-        setReply(full.trim() || "خطا در اتصال. دوباره تلاش کن.");
+        // متن ناقص می‌ماند، ولی کاربر باید بداند چرا ناقص است.
+        setStreamNote(STREAM_NOTES.UPSTREAM);
+        if (!full.trim()) setReply("خطا در اتصال. دوباره تلاش کن.");
       }
     } finally {
       clearIdleTimer();
