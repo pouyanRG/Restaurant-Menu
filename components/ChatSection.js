@@ -10,32 +10,32 @@ import { blobToWav16k } from "@/lib/audio";
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 const QUICK = ["What's the most popular dish?", "What do you recommend?","What's the best pizza?","What are the vegan options?","What's your best dessert?","What can I get under $10?"];
 const STT_ERRORS = {
-  400: "فایل صوتی معتبر نبود، دوباره ضبط کن.",
-  403: "تأیید امنیتی یا دسترسی سرور رد شد.",
-  413: "ضبط خیلی طولانی است، کوتاه‌تر ضبط کن.",
-  429: "تعداد درخواست‌ها زیاد است، کمی بعد دوباره تلاش کن.",
-  503: "سرویس تبدیل صدا موقتاً در دسترس نیست.",
-  504: "تبدیل صدا زیاد طول کشید، دوباره تلاش کن."
+  400: "The audio file was invalid. Please record again.",
+  403: "Security verification failed or access was denied.",
+  413: "The recording is too long. Please record a shorter clip.",
+  429: "Too many requests. Please try again shortly.",
+  503: "Speech transcription is temporarily unavailable.",
+  504: "Transcription took too long. Please try again."
 };
 
 const CHAT_ERRORS = {
-  400: "درخواست معتبر نبود. دوباره تلاش کن.",
-  403: "دسترسی یا تأیید امنیتی رد شد.",
-  413: "حجم عکس زیاد است. یک عکس کوچک‌تر انتخاب کن.",
-  429: "تعداد پیام‌ها زیاد است، کمی بعد دوباره تلاش کن.",
-  503: "سرویس چت موقتاً در دسترس نیست، کمی بعد امتحان کن.",
-  504: "پاسخ دیر شد، دوباره تلاش کن.",
-  410: "عکس منقضی شده، دوباره آپلودش کن."
+  400: "The request was invalid. Please try again.",
+  403: "Access or security verification was denied.",
+  413: "The image is too large. Please choose a smaller image.",
+  429: "Too many messages. Please try again shortly.",
+  503: "Chat is temporarily unavailable. Please try again shortly.",
+  504: "The response took too long. Please try again.",
+  410: "The image has expired. Please upload it again."
 };
 const STREAM_NOTES = {
-  BLOCKED: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
-  SAFETY: "پاسخ به این سؤال به‌دلیل فیلتر ایمنی ارائه نشد. سؤالت را متفاوت بپرس.",
-  MAX_TOKENS: "پاسخ کامل نشد (به سقف طول رسید). سؤالت را کوتاه‌تر بپرس.",
-  IDLE_TIMEOUT: "پاسخ دیر شد و نیمه‌کاره ماند. دوباره تلاش کن.",
-  TRUNCATED: "پاسخ ناقص ماند. دوباره تلاش کن.",
-  UPSTREAM: "اتصال به سرویس چت قطع شد. دوباره تلاش کن."
+  BLOCKED: "I couldn’t answer that because of a safety filter. Please rephrase your question.",
+  SAFETY: "I couldn’t answer that because of a safety filter. Please rephrase your question.",
+  MAX_TOKENS: "The response reached its length limit. Please shorten your question.",
+  IDLE_TIMEOUT: "The response stalled before it finished. Please try again.",
+  TRUNCATED: "The response was incomplete. Please try again.",
+  UPSTREAM: "The connection to chat was interrupted. Please try again."
 };
-const STREAM_NOTE_FALLBACK = "پاسخ کامل دریافت نشد. دوباره تلاش کن.";
+const STREAM_NOTE_FALLBACK = "The full response was not received. Please try again.";
 
 function describeStreamEnd(failure, finished) {
   if (failure) return STREAM_NOTES[failure] || STREAM_NOTE_FALLBACK;
@@ -44,11 +44,11 @@ function describeStreamEnd(failure, finished) {
 }
 
 const UPLOAD_ERRORS = {
-  400: "فرمت عکس معتبر نیست.",
-  403: "دسترسی آپلود رد شد.",
-  413: "حجم عکس زیاد است.",
-  429: "تعداد آپلودها زیاد است، کمی بعد تلاش کن.",
-  503: "سرویس آپلود موقتاً در دسترس نیست."
+  400: "The image format is not supported.",
+  403: "Image upload access was denied.",
+  413: "The image is too large.",
+  429: "Too many uploads. Please try again shortly.",
+  503: "Image upload is temporarily unavailable."
 };
 const MAX_LEN = 500;
 const STREAM_IDLE_MS = 45000;
@@ -57,7 +57,7 @@ const MAX_TEXTAREA_HEIGHT = 136;
 const COMPACT_COMPOSER_HEIGHT = 54;
 const COMPOSER_CONTROLS_HEIGHT = 62;
 
-// تشخیص موبایل/تاچ — هم‌خوان با @media (pointer: coarse) در globals.css
+// Detect touch devices, matching the (pointer: coarse) media query in globals.css.
 function isMobileDevice() {
   return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 }
@@ -127,12 +127,12 @@ function VoiceWaveform({ analyserRef }) {
   );
 }
 
-// اسم غذاهای ذکرشده در جواب بات را پیدا می‌کند تا کارت نشان بدهیم
+// Find mentioned menu items in the assistant response so they can be shown as cards.
 function findMentioned(text) {
   let rest = text.toLowerCase();
   const found = [];
   [...products]
-    .sort((a, b) => b.name.length - a.name.length) // اول اسم‌های بلندتر (Pepperoni Pizza قبل از Pizza)
+    .sort((a, b) => b.name.length - a.name.length) // Prefer longer names (for example, Pepperoni Pizza before Pizza).
     .forEach((p) => {
       const name = p.name.toLowerCase();
       const i = rest.indexOf(name);
@@ -173,6 +173,7 @@ export default function ChatSection() {
   const [imageStatus, setImageStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [streamHasContent, setStreamHasContent] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
   const [tokenReady, setTokenReady] = useState(!SITE_KEY);
@@ -216,7 +217,7 @@ export default function ChatSection() {
   async function transcribeBlob(blob) {
     if (SITE_KEY && !tokenRef.current) {
       pendingVoiceBlobRef.current = blob;
-      setVoiceNote("صدای ضبط‌شده نگه داشته شد؛ منتظر تأیید امنیتی هستیم.");
+      setVoiceNote("Your recording is saved while we wait for security verification.");
       return;
     }
     setTranscribing(true);
@@ -234,18 +235,18 @@ export default function ChatSection() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         console.error("Transcribe error:", response.status, data);
-        setVoiceNote(STT_ERRORS[response.status] || "تبدیل صدا به متن انجام نشد، دوباره تلاش کن.");
+        setVoiceNote(STT_ERRORS[response.status] || "Could not transcribe the audio. Please try again.");
         return;
       }
       const text = (data.text || "").trim();
-      if (!text) { setVoiceNote("صدایی تشخیص داده نشد."); return; }
+      if (!text) { setVoiceNote("No speech was detected."); return; }
       setInput((current) => (current ? `${current} ${text}` : text).slice(0, MAX_LEN));
       taRef.current?.focus();
     } catch (error) {
       console.error("Voice processing failed:", error);
       setVoiceNote(error?.name === "TimeoutError" || error?.name === "AbortError"
-        ? "تبدیل صدا بیش از حد طول کشید، دوباره تلاش کن."
-        : "پردازش صدا انجام نشد، دوباره تلاش کن.");
+        ? "Transcription took too long. Please try again."
+        : "Could not process the audio. Please try again.");
     } finally {
       setTranscribing(false);
       resetCaptcha();
@@ -261,24 +262,32 @@ export default function ChatSection() {
     transcribeRef.current?.(blob);
   }, [tokenReady]);
 
-  const { recording, analyserRef, start, stop, cancel } = useVoiceRecorder({
+  const { recording, starting, seconds, analyserRef, start, stop, cancel } = useVoiceRecorder({
     onFinish: transcribeBlob,
     onError: (code) => setVoiceNote(
-      code === "denied" ? "دسترسی به میکروفون داده نشد. از تنظیمات مرورگر اجازه بده."
-        : code === "not-found" ? "میکروفونی در این دستگاه پیدا نشد."
-          : code === "not-readable" ? "میکروفون در دسترس نیست یا برنامه‌ی دیگری از آن استفاده می‌کند."
-            : code === "unsupported" ? "این مرورگر ضبط صدا را پشتیبانی نمی‌کند."
-              : code === "empty" ? "صدایی ضبط نشد، دوباره تلاش کن."
-                : "ضبط صدا شروع نشد.")
+      code === "denied" ? "Microphone access was denied. Allow access in your browser settings."
+        : code === "not-found" ? "No microphone was found on this device."
+          : code === "not-readable" ? "The microphone is unavailable or is being used by another app."
+            : code === "unsupported" ? "This browser does not support audio recording."
+              : code === "empty" ? "No audio was recorded. Please try again."
+                : "Could not start audio recording.")
   });
   const imageReady = !pendingImage || pendingImage.status === "ready";
-  const canSend = Boolean(input.trim() || pendingImage?.status === "ready") && imageReady && !busy && !recording && !processingImage;
+  const imageBusy = processingImage || pendingImage?.status === "uploading";
+  const canSend = Boolean(input.trim() || pendingImage?.status === "ready") && imageReady && !busy && !recording && !starting && !processingImage;
+  const statusMessage = starting
+    ? "Waiting for microphone access…"
+    : processingImage
+      ? "Preparing image…"
+      : transcribing
+        ? "Transcribing audio…"
+        : voiceNote || imageStatus || streamNote;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: streaming ? "auto" : "smooth" });
   }, [messages, loading, streaming]);
 
-  // اگر کاربر صفحه را ترک کرد، درخواست در جریان نباید باز بماند.
+  // Abort any in-flight request if the user leaves the page.
   useEffect(() => () => {
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     requestRef.current?.controller.abort();
@@ -361,15 +370,17 @@ export default function ChatSection() {
     const requestId = ++imageRequestRef.current;
     const stale = () => requestId !== imageRequestRef.current;
     setPendingImage(null);
+    setVoiceNote("");
+    setStreamNote("");
 
     if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
       setProcessingImage(false);
-      setImageStatus("لطفاً یک عکس غذا انتخاب کن.");
+      setImageStatus("Please choose a food image.");
       return;
     }
     if (file.size > 12 * 1024 * 1024) {
       setProcessingImage(false);
-      setImageStatus("حجم عکس باید کمتر از ۱۲ مگابایت باشد.");
+      setImageStatus("The image must be smaller than 12 MB.");
       return;
     }
 
@@ -386,7 +397,7 @@ export default function ChatSection() {
       if (stale()) return;
       if (!image.naturalWidth || !image.naturalHeight) throw new Error("empty image");
 
-      // تا زیر ۶۰۰KB فشرده می‌کنیم (سقف سرور و Upstash)
+      // Compress the image to under 600 KB (server and Upstash limit).
       const attempts = [[1024, 0.78], [896, 0.65], [768, 0.55]];
       let blob = null;
       let canvas = null;
@@ -405,35 +416,54 @@ export default function ChatSection() {
       }
       if (!blob || blob.size > 600 * 1024) {
         setProcessingImage(false);
-        setImageStatus("حجم عکس زیاد است. یک عکس کوچک‌تر انتخاب کن.");
+        setImageStatus("The image is too large. Please choose a smaller image.");
         return;
       }
 
       const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
       if (stale()) return;
-      setPendingImage({ dataUrl, name: file.name, id: null, status: "uploading" });
+      setPendingImage({ dataUrl, name: file.name, blob, id: null, status: "uploading" });
       setProcessingImage(false);
 
       try {
         const id = await uploadImage(blob);
         if (stale()) return;
-        setPendingImage({ dataUrl, name: file.name, id, status: "ready" });
+        setPendingImage((current) => current?.blob === blob ? { ...current, id, status: "ready" } : current);
       } catch (error) {
         console.error("Image upload failed:", error);
         if (stale()) return;
-        setPendingImage(null);
-        setImageStatus(UPLOAD_ERRORS[error?.status] || "آپلود عکس انجام نشد. دوباره تلاش کن.");
+        setPendingImage((current) => current?.blob === blob ? { ...current, status: "failed" } : current);
+        setImageStatus(UPLOAD_ERRORS[error?.status] || "Image upload failed. Please try again.");
       }
     } catch (error) {
       console.error("Image processing failed:", error);
       if (stale()) return;
       setProcessingImage(false);
-      setImageStatus("این عکس باز نشد. لطفاً عکس دیگری انتخاب کن.");
+      setImageStatus("This image could not be opened. Please choose another image.");
+    }
+  }
+
+  async function retryImageUpload() {
+    const image = pendingImage;
+    if (!image?.blob || busy || recording || starting) return;
+    const requestId = ++imageRequestRef.current;
+    const stale = () => requestId !== imageRequestRef.current;
+    setPendingImage({ ...image, status: "uploading" });
+    setImageStatus("");
+    try {
+      const id = await uploadImage(image.blob);
+      if (stale()) return;
+      setPendingImage((current) => current?.blob === image.blob ? { ...current, id, status: "ready" } : current);
+    } catch (error) {
+      console.error("Image retry failed:", error);
+      if (stale()) return;
+      setPendingImage((current) => current?.blob === image.blob ? { ...current, status: "failed" } : current);
+      setImageStatus(UPLOAD_ERRORS[error?.status] || "Image upload failed. Please try again.");
     }
   }
 
   async function send(text, image = null) {
-    const content = text.trim() || (image ? "این غذا شبیه کدام مورد از منو است؟" : "");
+    const content = text.trim() || (image ? "Which menu item does this food look like?" : "");
     if ((!content && !image) || busy || recording || processingImage) return;
     if (image && image.status !== "ready") return;
     if (requestRef.current) return;
@@ -441,7 +471,7 @@ export default function ChatSection() {
     if (SITE_KEY && !tokenRef.current) {
       setMessages((current) => [
         ...current,
-        { role: "model", text: "لطفاً چند ثانیه صبر کن تا تایید امنیتی انجام شود." }
+        { role: "model", text: "Please wait a few seconds for security verification to finish." }
       ]);
       return;
     }
@@ -454,6 +484,7 @@ export default function ChatSection() {
     setImageStatus("");
     setVoiceNote("");
     setStreamNote("");
+    setStreamHasContent(false);
     setLoading(true);
 
     const setReply = (reply) => setMessages([...next, { role: "model", text: reply }]);
@@ -463,7 +494,7 @@ export default function ChatSection() {
     requestRef.current = request;
     let full = "";
 
-    // ابطال درخواست اگر سرور برای مدتی هیچ داده‌ای نفرستد (نه فقط قطع کامل).
+    // Abort the request if the server stops sending data for too long.
     const armIdle = () => {
       clearIdleTimer();
       idleTimerRef.current = setTimeout(() => {
@@ -494,7 +525,7 @@ export default function ChatSection() {
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         console.error("Chat error:", response.status, data);
-        setReply(CHAT_ERRORS[response.status] || "خطا در دریافت پاسخ");
+        setReply(CHAT_ERRORS[response.status] || "Could not get a response.");
         return;
       }
 
@@ -507,11 +538,14 @@ export default function ChatSection() {
       // Frames: delta | done(reason) | error(code)
       const applyFrame = (frame) => {
         if (!frame || typeof frame !== "object") return;
-        if (frame.t === "delta" && typeof frame.v === "string") {
+        if (frame.t === "delta" && typeof frame.v === "string" && frame.v.length > 0) {
           full += frame.v;
-          setLoading(false);
-          setStreaming(true);
-          setReply(full);
+          if (full.trim()) {
+            setLoading(false);
+            setStreaming(true);
+            setStreamHasContent(true);
+            setReply(full);
+          }
           return;
         }
         if (frame.t === "done") {
@@ -547,33 +581,34 @@ export default function ChatSection() {
         }
       }
 
-      setReply(full.trim() || "پاسخی دریافت نشد.");
+      setReply(full.trim() || "No response was received.");
       setStreamNote(describeStreamEnd(failure, finished));
     } catch (error) {
       if (request.reason === "user") {
-        if (!full.trim()) setReply("تولید پاسخ متوقف شد.");
-        setStreamNote("تولید پاسخ متوقف شد.");
+        if (!full.trim()) setReply("Response generation was stopped.");
+        setStreamNote("Response generation was stopped.");
       } else if (request.reason === "idle") {
         setStreamNote(STREAM_NOTES.IDLE_TIMEOUT);
       } else {
         console.error("Chat request failed:", error);
-        // متن ناقص می‌ماند، ولی کاربر باید بداند چرا ناقص است.
+        // Keep any partial response, but explain why it stopped.
         setStreamNote(STREAM_NOTES.UPSTREAM);
-        if (!full.trim()) setReply("خطا در اتصال. دوباره تلاش کن.");
+        if (!full.trim()) setReply("Connection error. Please try again.");
       }
     } finally {
       clearIdleTimer();
       if (requestRef.current === request) requestRef.current = null;
       setLoading(false);
       setStreaming(false);
+      setStreamHasContent(false);
       resetCaptcha();
     }
   }
 
   function handleSubmit(event) {
     event.preventDefault();
-    // در موبایل، سابمیت ضمنی با Enter کیبورد نباید پیام را ارسال کند؛
-    // فقط کلیک روی دکمه‌ی Send (که submitter دارد) ارسال می‌کند.
+    // On mobile, pressing Enter should not submit the form;
+    // only clicking the Send button should send the message.
     const nativeEvent = event.nativeEvent;
     if (isMobileDevice() && nativeEvent && "submitter" in nativeEvent && !nativeEvent.submitter) return;
     send(input, pendingImage);
@@ -581,8 +616,8 @@ export default function ChatSection() {
 
   function handleKeyDown(event) {
     if (event.key === "Enter" && !event.shiftKey) {
-      // در موبایل Enter فقط خط جدید می‌سازد و پیام ارسال نمی‌شود؛
-      // ارسال فقط با دکمه‌ی Send انجام می‌شود.
+      // On mobile, Enter inserts a new line without sending;
+      // use the Send button to send the message.
       if (isMobileDevice()) return;
       event.preventDefault();
       send(input, pendingImage);
@@ -602,14 +637,14 @@ export default function ChatSection() {
     <section className={`chat${typing ? " is-typing" : ""}`} aria-label="Chat">
       <div className="chat-list" dir="rtl" role="log" aria-live="polite">
         {messages.map((message, index) => {
-          const isStreamingMsg = streaming && index === messages.length - 1;
+          const isStreamingMsg = streaming && streamHasContent && index === messages.length - 1;
           const text = message.text;
           const cards = message.role === "model" && index > 0 && !isStreamingMsg ? findMentioned(text) : [];
           const usesPersianFont = /\p{Script=Arabic}/u.test(text);
           return (
             <div key={index} className="chat-row">
               <div dir="auto" className={`bubble ${message.role === "user" ? "me" : "bot"} ${usesPersianFont ? "is-persian" : "is-english"}`}>
-                {message.image && <img className="chat-photo" src={message.image} alt="عکس غذای ارسال‌شده" />}
+                {message.image && <img className="chat-photo" src={message.image} alt="Sent food image" />}
                 {text}
               </div>
               {cards.length > 0 && (
@@ -620,7 +655,7 @@ export default function ChatSection() {
             </div>
           );
         })}
-        {loading && (
+        {(loading || (streaming && !streamHasContent)) && (
           <div className="bubble bot thinking" role="status" aria-label="Thinking">
             <span /><span /><span />
           </div>
@@ -640,44 +675,50 @@ export default function ChatSection() {
 
         {SITE_KEY && <div ref={widgetBox} className="chat-captcha" />}
 
-        {processingImage && <p className="chat-image-status is-processing" role="status">در حال آماده‌سازی عکس…</p>}
-        {imageStatus && <p className="chat-image-status" role="alert">{imageStatus}</p>}
+        {statusMessage && (
+          <p className={`composer-status${starting || processingImage || transcribing ? " is-processing" : ""}`}
+            role={starting || processingImage || transcribing ? "status" : "alert"} dir="auto">
+            {statusMessage}
+          </p>
+        )}
         {pendingImage && (
-          <div className="chat-image-preview" dir="rtl">
-            <img src={pendingImage.dataUrl} alt="پیش‌نمایش عکس غذا" />
-            <span>
-              {pendingImage.status === "uploading" ? "در حال آپلود…" : "آپلود شد ✓"}
+          <div className="chat-image-preview" dir="ltr">
+            <img src={pendingImage.dataUrl} alt="Food image preview" />
+            <span className="chat-image-label">
+              {pendingImage.status === "uploading" ? "Uploading…" : pendingImage.status === "failed" ? "Upload failed" : "Uploaded ✓"}
             </span>
             {pendingImage.status === "uploading" && <i className="chat-spinner" aria-hidden="true" />}
-            <button type="button" onClick={removePendingImage} aria-label="حذف عکس انتخاب‌شده" disabled={busy}>×</button>
+            {pendingImage.status === "failed" && <button type="button" className="image-retry" onClick={retryImageUpload} disabled={busy || recording || starting}>Retry</button>}
+            <button type="button" onClick={removePendingImage} aria-label="Remove selected image" disabled={busy || recording || starting}>×</button>
           </div>
         )}
-
-        {transcribing && <p className="chat-image-status is-processing" role="status">در حال تبدیل صدا به متن…</p>}
-        {streamNote && <p className="chat-image-status" role="alert" dir="auto">{streamNote}</p>}
-        {voiceNote && <p className="voice-note" role="alert" dir="auto">{voiceNote}</p>}
+        {recording && <p className="voice-recording-status" role="status"><i className="rec-dot" /> Recording · {String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</p>}
         <form className={`chat-form${composerExpanded ? " is-expanded" : ""}${recording ? " is-recording" : ""}`} dir="rtl" style={{ height: composerHeight }} onSubmit={handleSubmit}>
           <input ref={fileRef} className="chat-file-input" type="file" accept="image/*" onChange={handleImageSelect} tabIndex={-1} aria-label="Choose food image" />
-          <button type="button" className={`snd attach${recording ? " is-cancel" : ""}`} onClick={() => { if (recording) cancel(); else fileRef.current?.click(); }} aria-label={recording ? "Cancel voice recording" : "Attach food image"} title={recording ? "Cancel voice recording" : "Attach food image"}><PlusIcon /></button>
+          <button type="button" className={`snd attach${recording ? " is-cancel" : ""}`} onClick={() => { if (recording) cancel(); else fileRef.current?.click(); }} aria-label={recording ? "Cancel recording" : "Attach an image"} title={recording ? "Cancel recording" : "Attach an image"} disabled={!recording && (starting || busy || imageBusy || Boolean(pendingImage))}>
+            <PlusIcon />{recording && <span>Cancel</span>}
+          </button>
           {recording && <>
             <VoiceWaveform analyserRef={analyserRef} />
-            <button type="button" className="snd rec-stop" aria-label="Stop and transcribe" onClick={stop}><StopIcon /></button>
+            <button type="button" className="snd rec-stop" aria-label="Stop and transcribe" onClick={stop}><StopIcon /><span>Stop &amp; transcribe</span></button>
           </>}
           {chatting ? (
             <button type="button" className="snd send-action is-ready" aria-label="Stop generating" title="Stop generating" onMouseDown={(event) => event.preventDefault()} onClick={stopStreaming}><StopIcon /></button>
-          ) : (
-            <button type="submit" className={`snd send-action${canSend || recording ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
+          ) : !recording && (
+            <button type="submit" className={`snd send-action${canSend ? " is-ready" : ""}`} aria-label="Send" onMouseDown={(event) => event.preventDefault()} disabled={!canSend}><SendIcon /></button>
           )}
           <textarea ref={taRef} className={inputUsesArabicScript ? "is-persian" : "is-english"} dir="auto" rows={1} hidden={recording} value={input}
             onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
-            placeholder={transcribing ? "Transcribing audio..." : "Ask ai menu..."}
+            placeholder={transcribing ? "Transcribing audio..." : "Ask AI about the menu…"}
             aria-label="Message" maxLength={MAX_LEN} readOnly={transcribing} enterKeyHint="enter" />
           <span className="cnt" hidden={recording}>{input.length}/{MAX_LEN}</span>
-          <button type="button" className="snd mic" aria-label="Voice recording" hidden={recording}
+          <button type="button" className="snd mic" aria-label="Record a voice message" title="Record a voice message" hidden={recording}
+            disabled={starting || busy || imageBusy || Boolean(pendingImage)}
             onMouseDown={(event) => event.preventDefault()} onClick={() => {
-              if (busy) { setVoiceNote("صبر کن تا کار قبلی تمام شود."); return; }
               setVoiceNote("");
+              setImageStatus("");
+              setStreamNote("");
               start();
             }}><MicIcon /></button>
         </form>
